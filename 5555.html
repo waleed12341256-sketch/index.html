@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Flappy Bird - Mobile & Desktop</title>
+  <style>
+    :root { --bg: #70c5ce; --pipe: #3bbf4a; --ui: #fff; }
+    html,body { height:100%; margin:0; padding:0; background:var(--bg); font-family:Arial, sans-serif; -webkit-font-smoothing:antialiased; -webkit-user-select:none; user-select:none; }
+    #gameCanvas { display:block; width:100%; height:100vh; touch-action:none; background:var(--bg); }
+    @media (max-width:420px){
+      body { font-size:14px; }
+    }
+  </style>
+</head>
+<body>
+<canvas id="gameCanvas" aria-label="Flappy bird game"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let DPR = Math.max(1, window.devicePixelRatio || 1);
+function resize() {
+  DPR = Math.max(1, window.devicePixelRatio || 1);
+  canvas.style.width = window.innerWidth + 'px';
+  canvas.style.height = window.innerHeight + 'px';
+  canvas.width = Math.floor(window.innerWidth * DPR);
+  canvas.height = Math.floor(window.innerHeight * DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const ASSET_PATH = 'assets';
+const birdImg = new Image();
+birdImg.src = ASSET_PATH + '/bird.png';
+
+const deathSound = new Audio(ASSET_PATH + '/death.wav');
+deathSound.preload = 'auto';
+deathSound.volume = 0.9;
+let soundEnabled = false;
+
+const GRAVITY = 0.5;
+const FLAP = -9;
+const PIPE_WIDTH = 64;
+const PIPE_GAP = 170;
+let PIPE_SPEED = 2;
+let spawnInterval = 110;
+
+let bird = { x: 80, y: 150, w: 48, h: 36, vy: 0, rotation: 0 };
+let pipes = [];
+let frame = 0;
+let score = 0;
+let highscore = Number(localStorage.getItem('flappy_high') || 0);
+let gameState = 'idle';
+
+function spawnPipe() {
+  const margin = 40;
+  const topLimit = canvas.height / DPR - PIPE_GAP - margin * 2;
+  const top = Math.max(margin, Math.random() * topLimit + margin);
+  pipes.push({ x: canvas.width / DPR + 20, top: top, passed: false });
+}
+
+function update() {
+  if (gameState === 'playing') {
+    bird.vy += GRAVITY;
+    bird.y += bird.vy;
+    bird.rotation = Math.max(-0.6, Math.min(1.2, bird.vy / 15));
+
+    if (frame % spawnInterval === 0) spawnPipe();
+
+    for (let p of pipes) {
+      p.x -= PIPE_SPEED;
+      if (!p.passed && p.x + PIPE_WIDTH < bird.x) {
+        p.passed = true;
+        score++;
+        if (score % 10 === 0 && spawnInterval > 70) {
+          spawnInterval = Math.max(70, spawnInterval - 6);
+          PIPE_SPEED += 0.15;
+        }
+      }
+      if (
+        bird.x < p.x + PIPE_WIDTH &&
+        bird.x + bird.w > p.x &&
+        (bird.y < p.top || bird.y + bird.h > p.top + PIPE_GAP)
+      ) {
+        endGame();
+      }
+    }
+
+    pipes = pipes.filter(p => p.x + PIPE_WIDTH > -50);
+
+    if (bird.y + bird.h > canvas.height / DPR || bird.y < -20) {
+      endGame();
+    }
+
+    frame++;
+  }
+}
+
+function drawRoundedRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const W = canvas.width / DPR, H = canvas.height / DPR;
+
+  ctx.fillStyle = '#3bbf4a';
+  for (let p of pipes) {
+    ctx.fillRect(Math.round(p.x), 0, PIPE_WIDTH, Math.round(p.top));
+    ctx.fillRect(Math.round(p.x), Math.round(p.top + PIPE_GAP), PIPE_WIDTH, Math.round(H - (p.top + PIPE_GAP)));
+  }
+
+  ctx.save();
+  ctx.translate(bird.x + bird.w/2, bird.y + bird.h/2);
+  ctx.rotate(bird.rotation);
+  if (birdImg.complete && birdImg.naturalWidth !== 0) {
+    ctx.drawImage(birdImg, -bird.w/2, -bird.h/2, bird.w, bird.h);
+  } else {
+    ctx.fillStyle = '#ffeb3b';
+    drawRoundedRect(-bird.w/2, -bird.h/2, bird.w, bird.h, 6);
+  }
+  ctx.restore();
+
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 26px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillText('النقاط: ' + score, 14, 36);
+  ctx.font = '16px Arial';
+  ctx.fillText('الأعلى: ' + highscore, 14, 56);
+
+  ctx.textAlign = 'center';
+  if (gameState === 'idle') {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.font = 'bold 34px Arial';
+    ctx.fillText('اضغط للبدء', W/2, H/2 - 10);
+    ctx.font = '16px Arial';
+    ctx.fillText('لمس/نقرة للقفز — تعمل على الجوال والكمبيوتر', W/2, H/2 + 20);
+  } else if (gameState === 'over') {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, H/2 - 80, W, 160);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 36px Arial';
+    ctx.fillText('انتهت اللعبة', W/2, H/2 - 20);
+    ctx.font = '18px Arial';
+    ctx.fillText('النقاط: ' + score + ' — الأعلى: ' + highscore, W/2, H/2 + 10);
+    ctx.fillText('اضغط لإعادة المحاولة', W/2, H/2 + 40);
+  }
+}
+
+function endGame(){
+  if (gameState !== 'over') {
+    gameState = 'over';
+    if (score > highscore) {
+      highscore = score;
+      try { localStorage.setItem('flappy_high', String(highscore)); } catch(e){}
+    }
+    if (soundEnabled) {
+      deathSound.currentTime = 0;
+      deathSound.play().catch(()=>{});
+    }
+  }
+}
+
+function resetGame() {
+  pipes = [];
+  frame = 0;
+  score = 0;
+  spawnInterval = 110;
+  PIPE_SPEED = 2;
+  bird.x = 80; bird.y = (canvas.height / DPR) / 2 - bird.h/2;
+  bird.vy = 0; bird.rotation = 0;
+  gameState = 'idle';
+}
+
+function doFlap(){
+  if (!soundEnabled) {
+    soundEnabled = true;
+    deathSound.play().then(()=>{ deathSound.pause(); deathSound.currentTime = 0; }).catch(()=>{});
+  }
+  if (gameState === 'idle') {
+    gameState = 'playing';
+    bird.vy = FLAP;
+    return;
+  }
+  if (gameState === 'playing') {
+    bird.vy = FLAP;
+    return;
+  }
+  if (gameState === 'over') {
+    resetGame();
+    gameState = 'playing';
+    bird.vy = FLAP;
+    return;
+  }
+}
+
+canvas.addEventListener('touchstart', function(e){
+  e.preventDefault();
+  doFlap();
+}, { passive:false });
+canvas.addEventListener('mousedown', function(e){
+  e.preventDefault();
+  doFlap();
+});
+window.addEventListener('keydown', function(e){
+  if (e.code === 'Space' || e.code === 'ArrowUp') {
+    e.preventDefault();
+    doFlap();
+  }
+});
+
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+resetGame();
+loop();
+</script>
+</body>
+</html>
